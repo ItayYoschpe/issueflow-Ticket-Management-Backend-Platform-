@@ -1,5 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import {
+  ClassSerializerInterceptor,
+  INestApplication,
+  ValidationPipe,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import * as request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { TicketsService } from '../src/tickets/tickets.service';
@@ -33,6 +38,9 @@ describe('IssueFlow E2E', () => {
         transformOptions: { enableImplicitConversion: true },
       }),
     );
+    app.useGlobalInterceptors(
+      new ClassSerializerInterceptor(app.get(Reflector)),
+    );
     await app.init();
 
     const dataSource = app.get(DataSource);
@@ -54,7 +62,7 @@ describe('IssueFlow E2E', () => {
           role: 'ADMIN',
           password: 'adminpass',
         })
-        .expect(200);
+        .expect(201);
 
       expect(res.body.username).toBe('admin1');
       expect(res.body.role).toBe('ADMIN');
@@ -72,7 +80,7 @@ describe('IssueFlow E2E', () => {
           role: 'DEVELOPER',
           password: 'devpass',
         })
-        .expect(200);
+        .expect(201);
 
       expect(res.body.role).toBe('DEVELOPER');
       devUserId = res.body.id;
@@ -88,7 +96,7 @@ describe('IssueFlow E2E', () => {
           role: 'DEVELOPER',
           password: 'devpass2',
         })
-        .expect(200);
+        .expect(201);
 
       dev2UserId = res.body.id;
     });
@@ -144,9 +152,9 @@ describe('IssueFlow E2E', () => {
       expect(res.body.fullName).toBe('Dev One');
     });
 
-    it('POST /users/update/:userId - update user', async () => {
+    it('PATCH /users/:userId - update user', async () => {
       await request(app.getHttpServer())
-        .post(`/users/update/${devUserId}`)
+        .patch(`/users/${devUserId}`)
         .set('Authorization', `Bearer ${adminToken}`)
         .send({ fullName: 'Dev One Updated' })
         .expect(200);
@@ -225,7 +233,7 @@ describe('IssueFlow E2E', () => {
           description: 'A test project',
           ownerId: adminUserId,
         })
-        .expect(200);
+        .expect(201);
 
       expect(res.body.name).toBe('Test Project');
       expect(res.body.ownerId).toBe(adminUserId);
@@ -268,7 +276,7 @@ describe('IssueFlow E2E', () => {
           description: 'will be deleted',
           ownerId: adminUserId,
         })
-        .expect(200);
+        .expect(201);
 
       const deleteId = createRes.body.id;
 
@@ -339,7 +347,7 @@ describe('IssueFlow E2E', () => {
           projectId,
           assigneeId: devUserId,
         })
-        .expect(200);
+        .expect(201);
 
       expect(res.body.title).toBe('Fix login bug');
       expect(res.body.status).toBe('TODO');
@@ -360,7 +368,7 @@ describe('IssueFlow E2E', () => {
           projectId,
           assigneeId: dev2UserId,
         })
-        .expect(200);
+        .expect(201);
 
       ticket2Id = res.body.id;
     });
@@ -371,7 +379,8 @@ describe('IssueFlow E2E', () => {
         .set('Authorization', `Bearer ${adminToken}`)
         .expect(200);
 
-      expect(res.body.length).toBeGreaterThanOrEqual(2);
+      expect(res.body.data.length).toBeGreaterThanOrEqual(2);
+      expect(res.body.total).toBeGreaterThanOrEqual(2);
     });
 
     it('GET /tickets/:id - get ticket', async () => {
@@ -437,7 +446,7 @@ describe('IssueFlow E2E', () => {
           type: 'BUG',
           projectId,
         })
-        .expect(200);
+        .expect(201);
 
       const delId = createRes.body.id;
 
@@ -452,7 +461,7 @@ describe('IssueFlow E2E', () => {
         .set('Authorization', `Bearer ${adminToken}`)
         .expect(200);
 
-      const found = listRes.body.find((t: any) => t.id === delId);
+      const found = listRes.body.data.find((t: any) => t.id === delId);
       expect(found).toBeUndefined();
     });
 
@@ -500,7 +509,7 @@ describe('IssueFlow E2E', () => {
           type: 'FEATURE',
           projectId,
         })
-        .expect(200);
+        .expect(201);
 
       // Should have been auto-assigned to a developer
       expect(res.body.assigneeId).toBeDefined();
@@ -539,7 +548,7 @@ describe('IssueFlow E2E', () => {
           projectId,
           assigneeId: devUserId,
         })
-        .expect(200);
+        .expect(201);
       blockedTicketId = r1.body.id;
 
       const r2 = await request(app.getHttpServer())
@@ -554,7 +563,7 @@ describe('IssueFlow E2E', () => {
           projectId,
           assigneeId: dev2UserId,
         })
-        .expect(200);
+        .expect(201);
       blockerTicketId = r2.body.id;
     });
 
@@ -563,7 +572,7 @@ describe('IssueFlow E2E', () => {
         .post(`/tickets/${blockedTicketId}/dependencies`)
         .set('Authorization', `Bearer ${adminToken}`)
         .send({ blockedBy: blockerTicketId })
-        .expect(200);
+        .expect(201);
     });
 
     it('GET /tickets/:id/dependencies - list dependencies', async () => {
@@ -670,10 +679,9 @@ describe('IssueFlow E2E', () => {
         .post(`/tickets/${ticket2Id}/comments`)
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
-          authorId: devUserId,
           content: 'Hello @admin1! Please review.',
         })
-        .expect(200);
+        .expect(201);
 
       expect(res.body.content).toBe('Hello @admin1! Please review.');
       expect(res.body.mentionedUsers.length).toBe(1);
@@ -714,10 +722,9 @@ describe('IssueFlow E2E', () => {
         .post(`/tickets/${ticket2Id}/comments`)
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
-          authorId: devUserId,
           content: 'Hey @ADMIN1 are you there?',
         })
-        .expect(200);
+        .expect(201);
 
       expect(res.body.mentionedUsers.length).toBe(1);
       expect(res.body.mentionedUsers[0].username).toBe('admin1');
@@ -727,8 +734,8 @@ describe('IssueFlow E2E', () => {
       const createRes = await request(app.getHttpServer())
         .post(`/tickets/${ticket2Id}/comments`)
         .set('Authorization', `Bearer ${adminToken}`)
-        .send({ authorId: devUserId, content: 'To delete' })
-        .expect(200);
+        .send({ content: 'To delete' })
+        .expect(201);
 
       await request(app.getHttpServer())
         .delete(`/tickets/${ticket2Id}/comments/${createRes.body.id}`)
@@ -1029,7 +1036,6 @@ describe('IssueFlow E2E', () => {
         .set('Authorization', `Bearer ${adminToken}`)
         .expect(200);
     });
-
   });
 
   describe('Dependency Edge Cases', () => {

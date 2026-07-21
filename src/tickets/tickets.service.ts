@@ -11,10 +11,13 @@ import { Repository, IsNull, Not } from 'typeorm';
 import { Ticket } from './ticket.entity';
 import { CreateTicketDto } from './dto/create-ticket.dto';
 import { UpdateTicketDto } from './dto/update-ticket.dto';
+import { TicketQueryDto } from './dto/ticket-query.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ProjectsService } from '../projects/projects.service';
 import { UsersService } from '../users/users.service';
 import { DependenciesService } from '../dependencies/dependencies.service';
+import { PaginatedResult } from '../common/dto/paginated-response.dto';
+import { TicketResponse } from './ticket-response.interface';
 import {
   AuditAction,
   EntityType,
@@ -25,6 +28,21 @@ import {
   PRIORITY_ORDER,
   Role,
 } from '../common/enums';
+
+interface CsvImportRow {
+  title?: string;
+  description?: string;
+  status?: string;
+  priority?: string;
+  type?: string;
+  assigneeId?: string;
+}
+
+export interface CsvImportResult {
+  created: number;
+  failed: number;
+  errors: string[];
+}
 
 @Injectable()
 export class TicketsService {
@@ -39,7 +57,10 @@ export class TicketsService {
     private readonly dependenciesService: DependenciesService,
   ) {}
 
-  async create(dto: CreateTicketDto, performedBy: number): Promise<any> {
+  async create(
+    dto: CreateTicketDto,
+    performedBy: number,
+  ): Promise<TicketResponse> {
     await this.projectsService.findOne(dto.projectId);
 
     if (dto.assigneeId) {
@@ -90,13 +111,36 @@ export class TicketsService {
     return this.toResponse(saved);
   }
 
-  async findByProject(projectId: number): Promise<any[]> {
-    await this.projectsService.findOne(projectId);
-    const tickets = await this.ticketRepo.find({ where: { projectId } });
-    return tickets.map((t) => this.toResponse(t));
+  async findByProject(
+    query: TicketQueryDto,
+  ): Promise<PaginatedResult<TicketResponse>> {
+    await this.projectsService.findOne(query.projectId);
+
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 20;
+
+    const [tickets, total] = await this.ticketRepo.findAndCount({
+      where: {
+        projectId: query.projectId,
+        ...(query.status && { status: query.status }),
+        ...(query.priority && { priority: query.priority }),
+        ...(query.type && { type: query.type }),
+        ...(query.assigneeId && { assigneeId: query.assigneeId }),
+      },
+      order: { createdAt: 'DESC' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    });
+
+    return {
+      data: tickets.map((t) => this.toResponse(t)),
+      total,
+      page,
+      pageSize,
+    };
   }
 
-  async findOne(id: number): Promise<any> {
+  async findOne(id: number): Promise<TicketResponse> {
     const ticket = await this.ticketRepo.findOne({ where: { id } });
     if (!ticket) throw new NotFoundException(`Ticket ${id} not found`);
     return this.toResponse(ticket);
@@ -121,7 +165,7 @@ export class TicketsService {
     id: number,
     dto: UpdateTicketDto,
     performedBy: number,
-  ): Promise<any> {
+  ): Promise<TicketResponse> {
     const ticket = await this.ticketRepo.findOne({ where: { id } });
     if (!ticket) throw new NotFoundException(`Ticket ${id} not found`);
 
@@ -177,10 +221,7 @@ export class TicketsService {
 
       return this.toResponse(saved);
     } catch (err) {
-      if (
-        err.name === 'OptimisticLockVersionMismatchError' ||
-        (err.message && err.message.includes('version'))
-      ) {
+      if (this.isOptimisticLockError(err)) {
         throw new ConflictException(
           'Ticket was modified by another user. Please retry.',
         );
@@ -204,7 +245,7 @@ export class TicketsService {
     );
   }
 
-  async findDeleted(projectId: number): Promise<any[]> {
+  async findDeleted(projectId: number): Promise<TicketResponse[]> {
     const tickets = await this.ticketRepo.find({
       withDeleted: true,
       where: { projectId, deletedAt: Not(IsNull()) },
@@ -296,18 +337,9 @@ export class TicketsService {
     const now = new Date();
     const tickets = await this.ticketRepo.find({
       where: [
-        {
-          dueDate: Not(IsNull()),
-          status: TicketStatus.TODO,
-        },
-        {
-          dueDate: Not(IsNull()),
-          status: TicketStatus.IN_PROGRESS,
-        },
-        {
-          dueDate: Not(IsNull()),
-          status: TicketStatus.IN_REVIEW,
-        },
+        { dueDate: Not(IsNull()), status: TicketStatus.TODO },
+        { dueDate: Not(IsNull()), status: TicketStatus.IN_PROGRESS },
+        { dueDate: Not(IsNull()), status: TicketStatus.IN_REVIEW },
       ],
     });
 
@@ -372,11 +404,11 @@ export class TicketsService {
     projectId: number,
     csvContent: string,
     performedBy: number,
-  ): Promise<{ created: number; failed: number; errors: string[] }> {
+  ): Promise<CsvImportResult> {
     await this.projectsService.findOne(projectId);
 
     const { parse } = await import('csv-parse/sync');
-    let records: any[];
+    let records: CsvImportRow[];
     try {
       records = parse(csvContent, {
         columns: true,
@@ -401,10 +433,13 @@ export class TicketsService {
         if (!row.title || !row.title.trim()) {
           throw new Error('title is required');
         }
-        if (row.status && !validStatuses.includes(row.status)) {
+        if (row.status && !validStatuses.includes(row.status as TicketStatus)) {
           throw new Error(`Invalid status: ${row.status}`);
         }
-        if (row.priority && !validPriorities.includes(row.priority)) {
+        if (
+          row.priority &&
+          !validPriorities.includes(row.priority as Priority)
+        ) {
           throw new Error(`Invalid priority: ${row.priority}`);
         }
         if (!row.type || !validTypes.includes(row.type)) {
@@ -418,9 +453,9 @@ export class TicketsService {
         const ticket = this.ticketRepo.create({
           title: row.title,
           description: row.description || null,
-          status: row.status || TicketStatus.TODO,
-          priority: row.priority || Priority.MEDIUM,
-          type: row.type,
+          status: (row.status as TicketStatus) || TicketStatus.TODO,
+          priority: (row.priority as Priority) || Priority.MEDIUM,
+          type: row.type as CreateTicketDto['type'],
           projectId,
           assigneeId:
             row.assigneeId && row.assigneeId !== ''
@@ -440,11 +475,20 @@ export class TicketsService {
         created++;
       } catch (err) {
         failed++;
-        errors.push(`Row ${i + 1}: ${err.message}`);
+        const message = err instanceof Error ? err.message : 'Unknown error';
+        errors.push(`Row ${i + 1}: ${message}`);
       }
     }
 
     return { created, failed, errors };
+  }
+
+  private isOptimisticLockError(err: unknown): boolean {
+    if (!(err instanceof Error)) return false;
+    return (
+      err.name === 'OptimisticLockVersionMismatchError' ||
+      err.message.includes('version')
+    );
   }
 
   private validateStatusTransition(
@@ -461,7 +505,7 @@ export class TicketsService {
     }
   }
 
-  private toResponse(ticket: Ticket) {
+  private toResponse(ticket: Ticket): TicketResponse {
     return {
       id: ticket.id,
       title: ticket.title,

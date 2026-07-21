@@ -1,16 +1,66 @@
+# SECURITY NOTE: This compose file contains development-only credentials for local testing.
+# Never use these defaults in production. Override all secrets via environment variables
+# or a separate .env file when deploying to production environments.
+
 services:
   db:
-    image: postgres
-    restart: always
+    image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: issueflow
-      POSTGRES_PASSWORD: issueflow
+      POSTGRES_PASSWORD: issueflow  # CHANGE IN PRODUCTION
       POSTGRES_DB: issueflow
-  #  volumes:
-   #   - type: bind
-   #     source: ./data
-   #     target: /var/lib/postgresql/data --> in case u need to save data to local storage
     ports:
       - target: 5432
         published: 5432
         protocol: tcp
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U issueflow']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: issueflow
+      DB_PASSWORD: issueflow  # CHANGE IN PRODUCTION
+      DB_NAME: issueflow
+      JWT_SECRET: issueflow-dev-secret-change-me  # MUST OVERRIDE IN PRODUCTION
+      JWT_EXPIRES_IN: 1h
+      CORS_ORIGIN: http://localhost:5173
+      UPLOAD_DIR: uploads
+      MAX_UPLOAD_SIZE_MB: 10
+    ports:
+      - target: 3000
+        published: 3000
+        protocol: tcp
+    volumes:
+      - uploads-data:/app/uploads
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:3000
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - target: 80
+        published: 5173
+        protocol: tcp
+
+volumes:
+  db-data:
+  uploads-data:

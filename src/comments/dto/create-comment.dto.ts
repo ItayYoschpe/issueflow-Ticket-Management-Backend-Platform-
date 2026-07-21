@@ -1,9 +1,9 @@
-import { IsString, IsInt } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
+import { IsString, IsNotEmpty } from 'class-validator';
 
 export class CreateCommentDto {
-  @IsInt()
-  authorId: number;
-
+  @ApiProperty({ example: 'Great work! @jdoe can you take a look?' })
   @IsString()
+  @IsNotEmpty()
   content: string;
 }

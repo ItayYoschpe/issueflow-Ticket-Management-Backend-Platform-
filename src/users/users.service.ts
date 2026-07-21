@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -10,7 +11,10 @@ import { User } from './user.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
-import { AuditAction, EntityType, Actor } from '../common/enums';
+import { AuditAction, EntityType, Actor, Role } from '../common/enums';
+import { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
+
+const BCRYPT_SALT_ROUNDS = 10;
 
 @Injectable()
 export class UsersService {
@@ -28,8 +32,7 @@ export class UsersService {
       throw new ConflictException('Username or email already exists');
     }
 
-    const password = dto.password || 'changeme';
-    const passwordHash = await bcrypt.hash(password, 10);
+    const passwordHash = await bcrypt.hash(dto.password, BCRYPT_SALT_ROUNDS);
 
     const user = this.userRepo.create({
       username: dto.username,
@@ -48,18 +51,17 @@ export class UsersService {
       Actor.USER,
     );
 
-    return this.sanitize(saved);
+    return saved;
   }
 
   async findAll(): Promise<User[]> {
-    const users = await this.userRepo.find();
-    return users.map((u) => this.sanitize(u));
+    return this.userRepo.find();
   }
 
   async findOne(id: number): Promise<User> {
     const user = await this.userRepo.findOne({ where: { id } });
     if (!user) throw new NotFoundException(`User ${id} not found`);
-    return this.sanitize(user);
+    return user;
   }
 
   async findByUsername(username: string): Promise<User | null> {
@@ -80,8 +82,10 @@ export class UsersService {
   async update(
     id: number,
     dto: UpdateUserDto,
-    performedBy?: number,
+    currentUser: AuthenticatedUser,
   ): Promise<User> {
+    this.assertCanModify(id, dto, currentUser);
+
     const user = await this.userRepo.findOne({ where: { id } });
     if (!user) throw new NotFoundException(`User ${id} not found`);
 
@@ -94,11 +98,11 @@ export class UsersService {
       AuditAction.UPDATE,
       EntityType.USER,
       id,
-      performedBy ?? id,
+      currentUser.id,
       Actor.USER,
     );
 
-    return this.sanitize(saved);
+    return saved;
   }
 
   async remove(id: number, performedBy?: number): Promise<void> {
@@ -121,8 +125,23 @@ export class UsersService {
     return this.userRepo.createQueryBuilder('user').whereInIds(ids).getMany();
   }
 
-  private sanitize(user: User): User {
-    delete (user as any).passwordHash;
-    return user;
+  /**
+   * Users may update their own `fullName`. Changing a `role`, or updating
+   * a different user's profile at all, requires the ADMIN role.
+   */
+  private assertCanModify(
+    targetId: number,
+    dto: UpdateUserDto,
+    currentUser: AuthenticatedUser,
+  ): void {
+    const isAdmin = currentUser.role === Role.ADMIN;
+    const isSelf = currentUser.id === targetId;
+
+    if (!isAdmin && !isSelf) {
+      throw new ForbiddenException('You can only update your own profile');
+    }
+    if (!isAdmin && dto.role !== undefined) {
+      throw new ForbiddenException('Only an ADMIN can change a user role');
+    }
   }
 }

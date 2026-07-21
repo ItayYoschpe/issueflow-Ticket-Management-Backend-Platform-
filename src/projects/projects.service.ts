@@ -11,6 +11,7 @@ import { UpdateProjectDto } from './dto/update-project.dto';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { AuditAction, EntityType, Actor } from '../common/enums';
 import { UsersService } from '../users/users.service';
+import { ProjectResponse } from './project-response.interface';
 
 @Injectable()
 export class ProjectsService {
@@ -21,7 +22,10 @@ export class ProjectsService {
     private readonly usersService: UsersService,
   ) {}
 
-  async create(dto: CreateProjectDto, performedBy: number): Promise<any> {
+  async create(
+    dto: CreateProjectDto,
+    performedBy: number,
+  ): Promise<ProjectResponse> {
     await this.usersService.findOne(dto.ownerId);
 
     const project = this.projectRepo.create(dto);
@@ -38,12 +42,12 @@ export class ProjectsService {
     return this.toResponse(saved);
   }
 
-  async findAll(): Promise<any[]> {
+  async findAll(): Promise<ProjectResponse[]> {
     const projects = await this.projectRepo.find();
     return projects.map((p) => this.toResponse(p));
   }
 
-  async findOne(id: number): Promise<any> {
+  async findOne(id: number): Promise<ProjectResponse> {
     const project = await this.projectRepo.findOne({ where: { id } });
     if (!project) throw new NotFoundException(`Project ${id} not found`);
     return this.toResponse(project);
@@ -68,7 +72,7 @@ export class ProjectsService {
     id: number,
     dto: UpdateProjectDto,
     performedBy: number,
-  ): Promise<any> {
+  ): Promise<ProjectResponse> {
     const project = await this.projectRepo.findOne({ where: { id } });
     if (!project) throw new NotFoundException(`Project ${id} not found`);
 
@@ -103,7 +107,7 @@ export class ProjectsService {
     );
   }
 
-  async findDeleted(): Promise<any[]> {
+  async findDeleted(): Promise<ProjectResponse[]> {
     const projects = await this.projectRepo.find({
       withDeleted: true,
       where: { deletedAt: Not(IsNull()) },
@@ -132,7 +136,7 @@ export class ProjectsService {
     );
   }
 
-  private toResponse(project: Project) {
+  private toResponse(project: Project): ProjectResponse {
     return {
       id: project.id,
       name: project.name,

@@ -1,7 +1,6 @@
 import {
   Injectable,
   NotFoundException,
-  BadRequestException,
   ConflictException,
   Inject,
   forwardRef,
@@ -17,6 +16,8 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { UsersService } from '../users/users.service';
 import { TicketsService } from '../tickets/tickets.service';
 import { AuditAction, EntityType, Actor } from '../common/enums';
+import { PaginatedResult } from '../common/dto/paginated-response.dto';
+import { CommentResponse } from './comment-response.interface';
 
 @Injectable()
 export class CommentsService {
@@ -35,17 +36,12 @@ export class CommentsService {
     ticketId: number,
     dto: CreateCommentDto,
     performedBy: number,
-  ): Promise<any> {
+  ): Promise<CommentResponse> {
     await this.ticketsService.findOne(ticketId);
-    await this.usersService.findOne(dto.authorId);
-
-    if (!dto.content || !dto.content.trim()) {
-      throw new BadRequestException('Content is required');
-    }
 
     const comment = this.commentRepo.create({
       ticketId,
-      authorId: dto.authorId,
+      authorId: performedBy,
       content: dto.content,
     });
     const saved = await this.commentRepo.save(comment);
@@ -63,7 +59,7 @@ export class CommentsService {
     return this.toResponseWithMentions(saved);
   }
 
-  async findByTicket(ticketId: number): Promise<any[]> {
+  async findByTicket(ticketId: number): Promise<CommentResponse[]> {
     await this.ticketsService.findOne(ticketId);
 
     const comments = await this.commentRepo.find({
@@ -79,7 +75,7 @@ export class CommentsService {
     commentId: number,
     dto: UpdateCommentDto,
     performedBy: number,
-  ): Promise<any> {
+  ): Promise<CommentResponse> {
     const comment = await this.commentRepo.findOne({
       where: { id: commentId, ticketId },
     });
@@ -105,10 +101,7 @@ export class CommentsService {
 
       return this.toResponseWithMentions(saved);
     } catch (err) {
-      if (
-        err.name === 'OptimisticLockVersionMismatchError' ||
-        (err.message && err.message.includes('version'))
-      ) {
+      if (this.isOptimisticLockError(err)) {
         throw new ConflictException(
           'Comment was modified by another user. Please retry.',
         );
@@ -145,18 +138,16 @@ export class CommentsService {
     userId: number,
     page: number,
     pageSize: number,
-  ): Promise<any> {
+  ): Promise<PaginatedResult<CommentResponse>> {
     await this.usersService.findOne(userId);
 
     const offset = (page - 1) * pageSize;
 
-    const mentions = await this.mentionRepo.find({
-      where: { userId },
-    });
+    const mentions = await this.mentionRepo.find({ where: { userId } });
 
     const commentIds = mentions.map((m) => m.commentId);
     if (commentIds.length === 0) {
-      return { data: [], total: 0, page };
+      return { data: [], total: 0, page, pageSize };
     }
 
     const qb = this.commentRepo
@@ -171,7 +162,7 @@ export class CommentsService {
       comments.map((c) => this.toResponseWithMentions(c)),
     );
 
-    return { data, total, page };
+    return { data, total, page, pageSize };
   }
 
   private async processMentions(
@@ -201,7 +192,17 @@ export class CommentsService {
     }
   }
 
-  private async toResponseWithMentions(comment: Comment) {
+  private isOptimisticLockError(err: unknown): boolean {
+    if (!(err instanceof Error)) return false;
+    return (
+      err.name === 'OptimisticLockVersionMismatchError' ||
+      err.message.includes('version')
+    );
+  }
+
+  private async toResponseWithMentions(
+    comment: Comment,
+  ): Promise<CommentResponse> {
     const mentions = await this.mentionRepo.find({
       where: { commentId: comment.id },
     });

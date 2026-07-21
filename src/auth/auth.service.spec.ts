@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
 import { UnauthorizedException } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { AuthService } from './auth.service';
@@ -25,6 +26,12 @@ describe('AuthService', () => {
     delete: jest.fn().mockResolvedValue({}),
   };
 
+  const mockConfigService = {
+    get: jest.fn().mockReturnValue({
+      jwt: { secret: 'test-secret', expiresIn: '1h' },
+    }),
+  };
+
   beforeEach(async () => {
     jest.clearAllMocks();
 
@@ -33,6 +40,7 @@ describe('AuthService', () => {
         AuthService,
         { provide: UsersService, useValue: mockUsersService },
         { provide: JwtService, useValue: mockJwtService },
+        { provide: ConfigService, useValue: mockConfigService },
         {
           provide: getRepositoryToken(BlacklistedToken),
           useValue: mockBlacklistRepo,

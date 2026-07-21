@@ -4,6 +4,7 @@ import { UsersService } from './users.service';
 import { User } from './user.entity';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { Role } from '../common/enums';
+import { AuthenticatedUser } from '../common/interfaces/authenticated-user.interface';
 
 describe('UsersService', () => {
   let service: UsersService;
@@ -19,6 +20,13 @@ describe('UsersService', () => {
 
   const mockAuditLogsService = {
     log: jest.fn().mockResolvedValue({}),
+  };
+
+  const adminUser: AuthenticatedUser = {
+    id: 1,
+    username: 'admin',
+    role: Role.ADMIN,
+    jti: 'test-jti',
   };
 
   beforeEach(async () => {
@@ -52,7 +60,8 @@ describe('UsersService', () => {
 
       expect(result.username).toBe('jdoe');
       expect(result.email).toBe('jdoe@example.com');
-      expect((result as any).passwordHash).toBeUndefined();
+      expect(result.passwordHash).not.toBe('secret');
+      expect(result.passwordHash.length).toBeGreaterThan(0);
     });
   });
 
@@ -83,10 +92,11 @@ describe('UsersService', () => {
       mockUserRepo.findOne.mockResolvedValue({ ...user });
       mockUserRepo.save.mockImplementation((u) => Promise.resolve(u));
 
-      const result = await service.update(1, {
-        fullName: 'Jane Doe',
-        role: Role.ADMIN,
-      });
+      const result = await service.update(
+        1,
+        { fullName: 'Jane Doe', role: Role.ADMIN },
+        adminUser,
+      );
 
       expect(result.fullName).toBe('Jane Doe');
       expect(result.role).toBe(Role.ADMIN);

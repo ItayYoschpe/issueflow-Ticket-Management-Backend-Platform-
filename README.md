@@ -1,229 +1,212 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="200" alt="Nest Logo" /></a>
-</p>
+# IssueFlow
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+A full-stack project & issue tracking platform, built with **NestJS**, **PostgreSQL**, and **React**.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://coveralls.io/github/nestjs/nest?branch=master" target="_blank"><img src="https://coveralls.io/repos/github/nestjs/nest/badge.svg?branch=master#9" alt="Coverage" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+IssueFlow lets teams organize work into projects, track issues ("tickets") through a status lifecycle, assign work automatically, comment with @mentions, attach files, and keep a complete audit trail — the core of tools like Jira or Linear, implemented end-to-end as a portfolio-quality reference project.
 
-# IssueFlow – Ticket Management Backend Platform
+## Table of Contents
 
-## Overview
-IssueFlow is a backend service designed to handle a lightweight project and issue tracking platform.
-The system manages users, projects, tickets (issues), comments on tickets, audit logs, ticket dependencies, attachments, and bulk ticket import/export.
+- [Features](#features)
+- [Architecture](#architecture)
+- [Tech Stack](#tech-stack)
+- [Project Structure](#project-structure)
+- [Getting Started](#getting-started)
+- [API Reference](#api-reference)
+- [Testing](#testing)
+- [Design Decisions](#design-decisions)
 
-## Functionality
-The system provides the following APIs:
+## Features
 
-- **Users API**: Manages user identities behind ticket assignments and comments.
-- **Projects API**: Manages top-level containers that group related tickets.
-- **Tickets API**: Manages the core work items (issues) tracked in the system.
-- **Comments API**: Manages user comments on tickets.
-- **Audit Log API**: Read-only log of all state-changing actions in the system.
-- **Dependencies API**: Manages ticket-to-ticket blocker relationships.
-- **Attachments API**: Manages file attachments on tickets.
-- **Export/Import API**: Supports bulk ticket export and import via CSV.
-- **Soft Delete API**: Tickets and projects are soft-deleted and can be restored by ADMIN users.
-- **Mentions API**: `@username` mentions in comments are validated, persisted, and retrievable per user.
-- **Auto-Escalation**: A background scheduler automatically escalates ticket priority when a `dueDate` is exceeded.
-- **Auto-Assignment**: Tickets without an explicit assignee are automatically assigned to the least-loaded DEVELOPER in the project.
+**Core**
+- JWT authentication with server-side logout (token blacklist) and role-based access control (`ADMIN` / `DEVELOPER`)
+- Projects and tickets with full CRUD, soft delete, and admin-only restore
+- Ticket status lifecycle (`TODO → IN_PROGRESS → IN_REVIEW → DONE`) with forward-only transitions and optimistic-locking to prevent lost updates
+- Automatic assignment to the least-loaded developer, and automatic priority escalation for overdue tickets (cron)
 
-## Technical Aspects
-The system is built using NestJS (TypeScript), leveraging its robust framework for creating RESTful APIs. Data persistence is managed using PostgreSQL via TypeORM.
+**Collaboration**
+- Threaded comments with `@username` mentions, parsed and queryable per user
+- Ticket-to-ticket blocking dependencies with cycle detection
+- File attachments with type/size validation and download
+- CSV bulk import/export for tickets
+- Append-only audit log of every state-changing action
 
-## Homework Task
-Candidates are expected to design and implement the above APIs, adhering to RESTful principles, including input validation, proper error handling, and relevant tests.
+**Engineering**
+- Centralized environment configuration with schema validation (fails fast on misconfiguration)
+- Consistent, typed API responses (no `any` leaking through service boundaries)
+- Global error handling, request validation, and OpenAPI/Swagger documentation
+- Rate limiting on authentication, security headers via Helmet, and CORS configuration
+- Health check endpoint for container orchestration
+- Versioned database schema via TypeORM migrations (no `synchronize: true` in production)
+- Dockerized backend, database, and frontend via a single `docker compose up`
 
----
+## Architecture
 
-## APIs
+```mermaid
+flowchart TB
+    subgraph Client
+        WEB[React SPA]
+    end
 
-### Users APIs
+    subgraph API["NestJS API"]
+        GUARD[JwtAuthGuard / RolesGuard]
+        MODULES["Feature Modules\n(Users, Auth, Projects, Tickets,\nComments, Dependencies, Attachments,\nAudit Logs, Scheduler, Health)"]
+        GUARD --> MODULES
+    end
 
-| API Description      | Endpoint                    | Request Body                                                                                          | Response Status | Response Body                                                                                                        |
-|----------------------|-----------------------------|-------------------------------------------------------------------------------------------------------|-----------------|----------------------------------------------------------------------------------------------------------------------|
-| Get all users        | GET /users                  |                                                                                                       | 200 OK          | `[ { "id": 1, "username": "jdoe", "email": "jdoe@example.com", "fullName": "John Doe", "role": "DEVELOPER" } ]`    |
-| Get user by ID       | GET /users/:userId          |                                                                                                       | 200 OK          | `{ "id": 1, "username": "jdoe", "email": "jdoe@example.com", "fullName": "John Doe", "role": "DEVELOPER" }`        |
-| Create a user        | POST /users                 | `{ "username": "jdoe", "email": "jdoe@example.com", "fullName": "John Doe", "role": "DEVELOPER" }`   | 200 OK          | `{ "id": 1, "username": "jdoe", "email": "jdoe@example.com", "fullName": "John Doe", "role": "DEVELOPER" }`        |
-| Update a user        | POST /users/update/:userId  | `{ "fullName": "Jane Doe", "role": "ADMIN" }`                                                         | 200 OK          |                                                                                                                      |
-| Delete a user        | DELETE /users/:userId       |                                                                                                       | 200 OK          |                                                                                                                      |
----
-### Authentication APIs
+    subgraph Storage
+        PG[(PostgreSQL)]
+        DISK[uploads/ volume]
+    end
 
-| API Description         | Endpoint         | Request Body                                          | Response Status | Response Body |
-|-------------------------|------------------|-------------------------------------------------------|-----------------|---------------|
-| Login (obtain JWT)      | POST /auth/login | `{ "username": "jdoe", "password": "secret" }`       | 200 OK          | `{ "accessToken": "<jwt>", "tokenType": "Bearer", "expiresIn": 3600 }` |
-| Logout (invalidate token) | POST /auth/logout |                                                     | 200 OK          | |
-| Get current user        | GET /auth/me     |    
-
----
-
-### Projects APIs
-
-| API Description       | Endpoint                          | Request Body                                                                   | Response Status | Response Body                                                                                                    |
-|-----------------------|-----------------------------------|--------------------------------------------------------------------------------|-----------------|------------------------------------------------------------------------------------------------------------------|
-| Get all projects      | GET /projects                     |                                                                                | 200 OK          | `[ { "id": 1, "name": "Sample Project", "description": "A sample project", "ownerId": 1 } ]`                   |
-| Get project by ID     | GET /projects/:projectId          |                                                                                | 200 OK          | `{ "id": 1, "name": "Sample Project", "description": "A sample project", "ownerId": 1 }`                       |
-| Create a project      | POST /projects                    | `{ "name": "Sample Project", "description": "A sample project", "ownerId": 1 }` | 200 OK        | `{ "id": 1, "name": "Sample Project", "description": "A sample project", "ownerId": 1 }`                       |
-| Update a project      | PATCH /projects/:projectId        | `{ "name": "Updated Name", "description": "Updated description" }`             | 200 OK          |                                                                                                                  |
-| Soft-delete a project | DELETE /projects/:projectId       |                                                                                | 200 OK          |                                                                                                                  |
-
-
----
-
-### Tickets APIs
-
-| API Description               | Endpoint                                   | Request Body                                                                                                                               | Response Status | Response Body                                                                                                                                                                |
-|-------------------------------|--------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------|-----------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Get tickets by project        | GET /tickets?projectId=:projectId          |                                                                                                                                                         | 200 OK          | `[ { "id": 1, "title": "Fix login bug", "description": "...", "status": "TODO", "priority": "HIGH", "type": "BUG", "projectId": 1, "assigneeId": 2, "dueDate": "2026-04-01T00:00:00Z", "isOverdue": false } ]` |
-| Get ticket by ID              | GET /tickets/:ticketId                     |                                                                                                                                                         | 200 OK          | `{ "id": 1, "title": "Fix login bug", "description": "...", "status": "TODO", "priority": "HIGH", "type": "BUG", "projectId": 1, "assigneeId": 2, "dueDate": "2026-04-01T00:00:00Z", "isOverdue": false }` |
-| Create a ticket               | POST /tickets                              | `{ "title": "Fix login bug", "description": "...", "status": "TODO", "priority": "HIGH", "type": "BUG", "projectId": 1, "assigneeId": 2, "dueDate": "2026-04-01T00:00:00Z" }` | 200 OK          | `{ "id": 1, "title": "Fix login bug", "description": "...", "status": "TODO", "priority": "HIGH", "type": "BUG", "projectId": 1, "assigneeId": 2, "dueDate": "2026-04-01T00:00:00Z", "isOverdue": false }` |
-| Update a ticket               | PATCH /tickets/:ticketId                   | `{ "title": "...", "description": "...", "status": "IN_PROGRESS", "priority": "MEDIUM", "assigneeId": 3, "dueDate": "2026-04-01T00:00:00Z" }`    | 200 OK          |                                                                                                                                                                                                                      |
-| Soft-delete a ticket          | DELETE /tickets/:ticketId                  |                                                                                                                                                         | 200 OK          |                                                                                                                                                                              |
-| Export tickets to CSV         | GET /tickets/export?projectId=:projectId   |                                                                                                                                            | 200 OK          | CSV file with fields: id, title, description, status, priority, type, assigneeId                                                                                             |
-| Import tickets from CSV       | POST /tickets/import                       | multipart/form-data: `file` (CSV), `projectId` (form field)                                                                               | 200 OK          | `{ "created": 42, "failed": 3, "errors": [...] }`                                                                                                                           |
-
----
-
-### Comments APIs
-
-| API Description          | Endpoint                                          | Request Body                                          | Response Status | Response Body                                                                                                                                                                              |
-|--------------------------|---------------------------------------------------|-------------------------------------------------------|-----------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Get comments for ticket  | GET /tickets/:ticketId/comments                   |                                                       | 200 OK          | `[ { "id": 1, "ticketId": 1, "authorId": 2, "content": "Hello @jdoe!", "mentionedUsers": [{ "id": 1, "username": "jdoe", "fullName": "John Doe" }] } ]`              |
-| Add a comment            | POST /tickets/:ticketId/comments                  | `{ "authorId": 2, "content": "Hello @jdoe!" }`       | 200 OK          | `{ "id": 1, "ticketId": 1, "authorId": 2, "content": "Hello @jdoe!", "mentionedUsers": [{ "id": 1, "username": "jdoe", "fullName": "John Doe" }] }` |
-| Update a comment         | PATCH /tickets/:ticketId/comments/:commentId      | `{ "content": "Updated comment." }`                   | 200 OK          |                                                                                                                                                                                            |
-| Delete a comment         | DELETE /tickets/:ticketId/comments/:commentId     |                                                       | 200 OK          |                                                                                                                                                                                            |
-
----
-
-### Audit Log APIs
-
-| API Description  | Endpoint        | Query Params                                          | Response Status | Response Body                                                                                                                        |
-|------------------|-----------------|-------------------------------------------------------|-----------------|--------------------------------------------------------------------------------------------------------------------------------------|
-| Get audit logs   | GET /audit-logs | Optional: `entityType`, `entityId`, `action`, `actor` | 200 OK          | `[ { "id": 1, "action": "CREATE", "entityType": "TICKET", "entityId": 5, "performedBy": 2, "actor": "USER", "timestamp": "2026-03-01T10:00:00Z" } ]` |
-
----
-
-### Ticket Dependencies APIs
-
-| API Description     | Endpoint                                            | Request Body          | Response Status | Response Body                                                             |
-|---------------------|-----------------------------------------------------|-----------------------|-----------------|---------------------------------------------------------------------------|
-| Add a dependency    | POST /tickets/:ticketId/dependencies                | `{ "blockedBy": 42 }` | 200 OK          |                                                                           |
-| List dependencies   | GET /tickets/:ticketId/dependencies                 |                       | 200 OK          | `[ { "id": 42, "title": "Blocking ticket", "status": "IN_PROGRESS" } ]`  |
-| Remove a dependency | DELETE /tickets/:ticketId/dependencies/:blockerId   |                       | 200 OK          |                                                                           |
-
----
-
-### Attachments APIs
-
-| API Description   | Endpoint                                              | Request Body                | Response Status | Response Body                                                                           |
-|-------------------|-------------------------------------------------------|-----------------------------|-----------------|-----------------------------------------------------------------------------------------|
-| Upload attachment | POST /tickets/:ticketId/attachments                   | multipart/form-data: `file` | 200 OK          | `{ "id": 1, "ticketId": 1, "filename": "screenshot.png", "contentType": "image/png" }` |
-| Delete attachment | DELETE /tickets/:ticketId/attachments/:attachmentId   |                             | 200 OK          |                                                                                         |
-
----
-
-### Soft Delete APIs
-
-Tickets and projects support **soft delete** only — deleted records are hidden from standard responses but can be restored by `ADMIN` users. Permanent (hard) deletion is not exposed through the API.
-
-#### Tickets
-
-| API Description                  | Endpoint                                        | Request Body | Response Status | Response Body                                                                                                        |
-|----------------------------------|-------------------------------------------------|--------------|-----------------|----------------------------------------------------------------------------------------------------------------------|
-| List soft-deleted tickets        | GET /tickets/deleted?projectId=:projectId       |              | 200 OK          | `[ { "id": 1, "title": "...", "status": "TODO", "priority": "HIGH", "type": "BUG", "projectId": 1 } ]`             |
-| Restore a soft-deleted ticket    | POST /tickets/:ticketId/restore                 |              | 200 OK          |                                                                                                                      |
-
-#### Projects
-
-| API Description                  | Endpoint                          | Request Body | Response Status | Response Body                                                               |
-|----------------------------------|-----------------------------------|--------------|-----------------|-----------------------------------------------------------------------------|
-| List soft-deleted projects       | GET /projects/deleted             |              | 200 OK          | `[ { "id": 1, "name": "Sample Project", "description": "...", "ownerId": 1 } ]` |
-| Restore a soft-deleted project   | POST /projects/:projectId/restore |              | 200 OK          |                                                                             |
-
----
-
-### Mentions APIs
-
-| API Description              | Endpoint                         | Query Params                  | Response Status | Response Body                                                                                                                                                     |
-|------------------------------|----------------------------------|-------------------------------|-----------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Get mentions for a user      | GET /users/:userId/mentions      | Optional: `page`, `pageSize`  | 200 OK          | `{ "data": [ { "id": 1, "ticketId": 3, "authorId": 2, "content": "Hey @jdoe ...", "mentionedUsers": [{ "id": 1, "username": "jdoe", "fullName": "John Doe" }] } ], "total": 10, "page": 1 }` |
-
----
-
-### Workload API
-
-| API Description             | Endpoint                              | Response Status | Response Body                                                                                             |
-|-----------------------------|---------------------------------------|-----------------|-----------------------------------------------------------------------------------------------------------|
-| Get project workload        | GET /projects/:projectId/workload     | 200 OK          | `[ { "userId": 1, "username": "jdoe", "openTicketCount": 3 }, { "userId": 2, "username": "asmith", "openTicketCount": 5 } ]` |
-
----
-
-## Jump Start
-For your convenience, `compose.yml` includes a PostgreSQL DB and the app is already configured to connect to it.
-
-Document your exact setup, build, and run steps in `run.md` (install dependencies, start the database, build the project, run the application, and run the tests).
-
-## Description
-
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
-
-## Installation
-
-```bash
-$ npm install
+    WEB -- REST / JWT --> GUARD
+    MODULES --> PG
+    MODULES --> DISK
 ```
 
-## Running the app
+Each backend feature module follows the same layered pattern:
 
-```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+```
+feature/
+├── feature.module.ts        # wires dependencies together
+├── feature.controller.ts    # HTTP routing, status codes, Swagger docs
+├── feature.service.ts       # business rules, orchestration
+├── feature.entity.ts        # TypeORM table mapping
+└── dto/                     # request validation (class-validator)
 ```
 
-## Test
+Controllers stay thin and only translate HTTP ⇄ service calls; all business logic (status transitions, auto-assignment, dependency cycle checks, etc.) lives in services, which makes it straightforward to unit test in isolation from the HTTP layer.
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Backend framework | NestJS 11 (TypeScript) |
+| Database / ORM | PostgreSQL, TypeORM (migrations) |
+| Auth | JWT (Passport), bcrypt |
+| Validation | class-validator, class-transformer, Joi (env config) |
+| API docs | OpenAPI via `@nestjs/swagger` |
+| Frontend | React 18, TypeScript, Vite, React Router, TanStack Query, Tailwind CSS |
+| Infra | Docker, Docker Compose |
+| Testing | Jest, Supertest |
+
+## Project Structure
+
+```
+issueflow-typescript/
+├── src/                  # NestJS backend
+│   ├── auth/             # login, JWT strategy, token blacklist
+│   ├── users/            # user accounts & roles
+│   ├── projects/         # project CRUD + soft delete
+│   ├── tickets/          # ticket lifecycle, workload, CSV import/export
+│   ├── comments/         # comments + @mentions
+│   ├── dependencies/     # ticket blocker relationships
+│   ├── attachments/      # file uploads
+│   ├── audit-logs/       # append-only activity log
+│   ├── scheduler/        # cron jobs (escalation, token cleanup)
+│   ├── health/           # readiness/liveness endpoint
+│   ├── config/           # typed configuration + env validation
+│   ├── common/           # guards, decorators, filters, shared DTOs
+│   └── database/         # TypeORM data source + migrations
+├── test/                 # e2e tests
+├── frontend/             # React + TypeScript SPA
+├── compose.yml           # Postgres + API + web, for local orchestration
+└── Dockerfile            # multi-stage backend build
+```
+
+## Getting Started
+
+### Option 1 — Docker Compose (recommended)
+
+Runs PostgreSQL, the API, and the frontend together, with migrations applied automatically on boot.
+
+```bash
+docker compose up -d --build
+```
+
+- Frontend: `http://localhost:5173`
+- API: `http://localhost:3000`, with interactive docs at `http://localhost:3000/api/docs` and a health check at `http://localhost:3000/health`
+
+Log in with a user created via `POST /users` (see [API Reference](#api-reference)) — there are no seeded accounts.
+
+### Option 2 — Local development
+
+**Prerequisites:** Node.js 20+, Docker (for PostgreSQL only), npm.
+
+```bash
+# 1. Install dependencies
+npm install
+
+# 2. Start PostgreSQL only
+docker compose up -d db
+
+# 3. Copy and adjust environment variables (defaults work out of the box)
+cp .env.example .env
+
+# 4. Run database migrations
+npm run migration:run
+
+# 5. Start the API in watch mode
+npm run start:dev
+```
+
+### Environment Variables
+
+All variables have sensible defaults for local development — see [`.env.example`](.env.example) for the full list (database connection, JWT secret/expiry, CORS origin, upload limits). Configuration is validated on startup with a Joi schema, so the app fails fast with a clear error if something is misconfigured.
+
+### Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+See [`frontend/README.md`](frontend/README.md) for details.
+
+## API Reference
+
+Full, always-up-to-date API documentation is generated with Swagger and served at `/api/docs` when the app is running. The summary below is a quick reference.
+
+| Resource | Endpoints |
+|---|---|
+| Auth | `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` |
+| Users | `GET /users`, `GET /users/:id`, `POST /users`, `PATCH /users/:id`, `DELETE /users/:id` (ADMIN) |
+| Projects | `GET /projects`, `GET /projects/:id`, `POST /projects`, `PATCH /projects/:id`, `DELETE /projects/:id`, `GET /projects/deleted` (ADMIN), `POST /projects/:id/restore` (ADMIN) |
+| Tickets | `GET /tickets` (paginated & filterable), `GET /tickets/:id`, `POST /tickets`, `PATCH /tickets/:id`, `DELETE /tickets/:id`, `GET /tickets/deleted` (ADMIN), `POST /tickets/:id/restore` (ADMIN) |
+| CSV | `GET /tickets/export`, `POST /tickets/import` |
+| Comments | `GET /tickets/:id/comments`, `POST /tickets/:id/comments`, `PATCH .../comments/:id`, `DELETE .../comments/:id` |
+| Mentions | `GET /users/:id/mentions` (paginated) |
+| Dependencies | `GET /tickets/:id/dependencies`, `POST /tickets/:id/dependencies`, `DELETE /tickets/:id/dependencies/:blockerId` |
+| Attachments | `POST /tickets/:id/attachments`, `GET .../attachments/:id/download`, `DELETE .../attachments/:id` |
+| Workload | `GET /projects/:id/workload` |
+| Audit Log | `GET /audit-logs` (filterable) |
+| Health | `GET /health` |
+
+Every endpoint except `POST /auth/login` and `POST /users` (registration) requires a `Bearer` JWT. Admin-only endpoints return `403` for non-admin users.
+
+## Testing
 
 ```bash
 # unit tests
-$ npm run test
+npm run test
 
-# e2e tests
-$ npm run test:e2e
+# unit test coverage
+npm run test:cov
 
-# test coverage
-$ npm run test:cov
+# end-to-end tests (requires a running Postgres instance)
+npm run test:e2e
 ```
 
-## AI & Agents
+## Design Decisions
 
-We encourage you to use AI during the process. Document how you used the agent and add all relevant files (skills, instructions, plan, etc.).
+A few notable decisions and their trade-offs:
 
-Add the main and relevant prompts that show your interaction with the agents in a `prompts.md` file.
-
----
+- **Optimistic locking over pessimistic locking** — tickets and comments carry a `@VersionColumn`. Concurrent edits fail fast with `409 Conflict` instead of holding database locks, which scales better for a read-heavy API.
+- **JWT blacklist for logout** — JWTs are stateless by nature, so a `blacklisted_tokens` table (cleaned up hourly by a cron job) is used to support real server-side logout instead of relying on short-lived tokens alone.
+- **Soft delete over hard delete** — tickets and projects are never physically removed via the API; they're hidden from normal queries and can be restored by an admin, preserving referential integrity and an audit trail.
+- **Cycle detection on dependencies** — adding a ticket dependency runs a DFS check to reject graphs that would create a circular block, even though this wasn't strictly required — it prevents an unrecoverable data state.
+- **Migrations over `synchronize: true`** — schema changes are explicit and versioned, matching how the schema would be managed in a real production deployment.
 
 ## License
 
-Nest is [MIT licensed](LICENSE).
+MIT

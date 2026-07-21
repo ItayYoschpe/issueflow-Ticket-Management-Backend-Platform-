@@ -12,6 +12,7 @@ import { TicketDependency } from './ticket-dependency.entity';
 import { TicketsService } from '../tickets/tickets.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { AuditAction, EntityType, Actor, TicketStatus } from '../common/enums';
+import { BlockerTicketResponse } from './dependency-response.interface';
 
 @Injectable()
 export class DependenciesService {
@@ -66,7 +67,7 @@ export class DependenciesService {
     );
   }
 
-  async listDependencies(ticketId: number): Promise<any[]> {
+  async listDependencies(ticketId: number): Promise<BlockerTicketResponse[]> {
     await this.ticketsService.findOne(ticketId);
 
     const deps = await this.depRepo.find({ where: { ticketId } });

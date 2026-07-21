@@ -92,11 +92,7 @@ describe('CommentsService', () => {
         content: 'Hello @jdoe!',
       });
 
-      const result = await service.create(
-        1,
-        { authorId: 2, content: 'Hello @jdoe!' },
-        2,
-      );
+      const result = await service.create(1, { content: 'Hello @jdoe!' }, 2);
 
       expect(result.mentionedUsers).toHaveLength(1);
       expect(result.mentionedUsers[0].username).toBe('jdoe');
@@ -130,11 +126,7 @@ describe('CommentsService', () => {
         content: 'Hello @JDOE!',
       });
 
-      const result = await service.create(
-        1,
-        { authorId: 2, content: 'Hello @JDOE!' },
-        2,
-      );
+      const result = await service.create(1, { content: 'Hello @JDOE!' }, 2);
 
       // The findByUsername should have been called with lowercase 'jdoe'
       expect(mockUsersService.findByUsername).toHaveBeenCalledWith('jdoe');

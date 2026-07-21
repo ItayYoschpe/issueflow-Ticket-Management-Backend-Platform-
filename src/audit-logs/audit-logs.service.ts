@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AuditLog } from './audit-log.entity';
 import { AuditAction, EntityType, Actor } from '../common/enums';
+import { AuditLogQueryDto } from './dto/audit-log-query.dto';
 
 @Injectable()
 export class AuditLogsService {
@@ -28,12 +29,7 @@ export class AuditLogsService {
     return this.auditLogRepo.save(entry);
   }
 
-  async findAll(filters: {
-    entityType?: string;
-    entityId?: number;
-    action?: string;
-    actor?: string;
-  }): Promise<AuditLog[]> {
+  async findAll(filters: AuditLogQueryDto): Promise<AuditLog[]> {
     const qb = this.auditLogRepo.createQueryBuilder('log');
 
     if (filters.entityType) {
